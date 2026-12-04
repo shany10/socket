@@ -27,7 +27,6 @@ const voteKey = (pollId: number, pseudo: string): string =>
   `${pollId}:${pseudo}`;
 let nextPollId = 1;
 
-
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isString = (v: unknown): v is string => typeof v === "string";
@@ -90,7 +89,8 @@ io.use((socket, next) => {
     return next(new Error("Token animateur invalide"));
   }
   if (auth.role === "participant") {
-    const pseudo = isString(auth.pseudo) ? auth.pseudo.trim() : "";
+    if (!isString(auth.pseudo)) return next(new Error("Pseudo requis"));
+    const pseudo = auth.pseudo.trim();
     if (pseudo === "" || pseudo.length > 30)
       return next(new Error("Pseudo requis (30 caractères max)"));
     if (participants.has(pseudo)) return next(new Error("Pseudo déjà utilisé"));
