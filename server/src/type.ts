@@ -1,6 +1,10 @@
 import type { Server, Socket } from "socket.io";
 
-export type Participant = { pseudo: string; room: string | null };
+export type Participant = {
+  pseudo: string;
+  room: string | null;
+  socketId: string;
+};
 export type Poll = {
   id: number;
   room: string;
@@ -31,6 +35,10 @@ export type PollState = {
 };
 
 export interface ClientToServerEvents {
+  "message:private": (
+    payload: { pseudo: string; text: string },
+    ack: Ack,
+  ) => void;
   "room:join": (payload: { room: string }, ack: Ack<{ room: string }>) => void;
   "poll:open": (
     payload: { room: string; question: string; choices: string[] },
@@ -44,6 +52,7 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
+  "message:private": (payload: { text: string }) => void;
   "room:stats": (payload: {
     room: string;
     present: number;

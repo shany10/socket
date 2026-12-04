@@ -91,6 +91,9 @@ loginForm.addEventListener("submit", (e) => {
     pollState = null;
     render();
   });
+  s.on("message:private", ({ text }) => {
+    feedback.textContent = `Message privé : ${text}`;
+  });
   s.on("room:list", (list) => {
     rooms = list;
     render();

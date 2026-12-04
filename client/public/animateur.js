@@ -21,6 +21,20 @@ function render() {
     const statsEl = document.createElement("p");
     statsEl.textContent = `Présents : ${st.present} — ont voté : ${st.voted}`;
     box.append(statsEl);
+    for (const pseudo of presence[room] || []) {
+      const b = document.createElement("button");
+      b.textContent = `✉ ${pseudo}`;
+      b.addEventListener("click", () => {
+        const text = prompt(`Message privé pour ${pseudo}`);
+        if (!text) return;
+        socket.emit("message:private", { pseudo, text }, (res) => {
+          feedback.textContent = res.ok
+            ? `Message envoyé à ${pseudo}`
+            : `Refusé : ${res.reason}`;
+        });
+      });
+      box.append(b);
+    }
     if (!poll) {
       box.append("Aucun sondage");
     } else {

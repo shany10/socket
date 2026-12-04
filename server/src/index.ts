@@ -112,7 +112,7 @@ io.use((socket, next) => {
     if (pseudo === "" || pseudo.length > 30)
       return next(new Error("Pseudo requis (30 caractères max)"));
     if (participants.has(pseudo)) return next(new Error("Pseudo déjà utilisé"));
-    participants.set(pseudo, { pseudo, room: null });
+    participants.set(pseudo, { pseudo, room: null, socketId: socket.id });
     socket.data = { role: "participant", pseudo };
     return next();
   }
@@ -130,6 +130,25 @@ io.on("connection", (socket: AppSocket) => {
       socket.emit("poll:state", pollState(room));
       socket.emit("room:stats", statsFor(room));
     }
+
+    socket.on("message:private", (payload, ack) => {
+      if (socket.data.role !== "animateur")
+        return reply(ack, fail("Action réservée à l'animateur"));
+      if (
+        !isRecord(payload) ||
+        !isString(payload.pseudo) ||
+        !isString(payload.text)
+      )
+        return reply(ack, fail("Données invalides"));
+      const text = payload.text.trim();
+      if (text === "" || text.length > 500)
+        return reply(ack, fail("Message invalide (1 à 500 caractères)"));
+      const target = participants.get(payload.pseudo);
+      if (!target || !target.room)
+        return reply(ack, fail("Destinataire absent"));
+      io.to(target.socketId).emit("message:private", { text });
+      reply(ack, { ok: true, data: undefined });
+    });
 
     socket.on("room:join", (_payload, ack) =>
       reply(ack, fail("Action réservée aux participants")),
@@ -191,6 +210,9 @@ io.on("connection", (socket: AppSocket) => {
     const { pseudo } = data;
     socket.emit("room:list", [...ROOMS]);
 
+    socket.on("message:private", (_payload, ack) =>
+      reply(ack, fail("Action réservée à l'animateur")),
+    );
     socket.on("poll:open", (_payload, ack) =>
       reply(ack, fail("Action réservée à l'animateur")),
     );
