@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sondages — Participant</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <h1>Espace participant</h1>
+    <form id="login">
+      <input id="pseudo" autocomplete="off" placeholder="Pseudo" />
+      <button>Se connecter</button>
+    </form>
+    <p id="status"></p>
+    <p><a href="/animateur.html">Espace animateur</a></p>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="participant.js"></script>
+  </body>
+</html>
