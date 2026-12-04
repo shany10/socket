@@ -6,8 +6,44 @@ let socket = null;
 let currentRoom = null;
 let rooms = [];
 const presence = {};
+const pollEl = document.getElementById("poll");
+const feedback = document.getElementById("feedback");
+let pollState = null;
+const voted = new Set();
+
+function renderPoll() {
+  pollEl.replaceChildren();
+  if (!currentRoom || !pollState || pollState.room !== currentRoom) return;
+  const { poll, results } = pollState;
+  if (!poll) {
+    pollEl.textContent = "Aucun sondage dans cette salle";
+    return;
+  }
+  const h = document.createElement("h3");
+  h.textContent = `${poll.question} — ${poll.open ? "OUVERT" : "CLOS (résultats finaux)"}`;
+  const ul = document.createElement("ul");
+  for (const c of poll.choices) {
+    const li = document.createElement("li");
+    li.textContent = `${c} : ${results?.counts[c] ?? 0} `;
+    if (poll.open) {
+      const b = document.createElement("button");
+      b.textContent = "Voter";
+      b.addEventListener("click", () => {
+        socket.emit("poll:vote", { pollId: poll.id, choice: c }, (res) => {
+          feedback.textContent = res.ok
+            ? `Vote accepté : ${c}`
+            : `Vote refusé : ${res.reason}`;
+        });
+      });
+      li.append(b);
+    }
+    ul.append(li);
+  }
+  pollEl.append(h, ul, `Total : ${results?.total ?? 0}`);
+}
 
 function render() {
+  renderPoll();
   roomsEl.innerHTML = "";
   for (const room of rooms) {
     const li = document.createElement("li");
@@ -52,9 +88,24 @@ loginForm.addEventListener("submit", (e) => {
   });
   s.on("disconnect", () => {
     currentRoom = null;
+    pollState = null;
+    render();
   });
   s.on("room:list", (list) => {
     rooms = list;
+    render();
+  });
+  s.on("poll:state", (st) => {
+    pollState = st;
+    render();
+  });
+  s.on("poll:results", (r) => {
+    if (
+      pollState &&
+      pollState.room === r.room &&
+      pollState.poll?.id === r.pollId
+    )
+      pollState.results = r;
     render();
   });
   s.on("room:presence", ({ room, pseudos }) => {
