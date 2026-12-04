@@ -112,6 +112,13 @@ io.on("connection", (socket: AppSocket) => {
       socket.emit("poll:state", pollState(room));
     }
 
+    socket.on("room:join", (_payload, ack) =>
+      reply(ack, fail("Action réservée aux participants")),
+    );
+    socket.on("poll:vote", (_payload, ack) =>
+      reply(ack, fail("Action réservée aux participants")),
+    );
+
     socket.on("poll:open", (payload, ack) => {
       if (socket.data.role !== "animateur")
         return reply(ack, fail("Action réservée à l'animateur"));
@@ -163,6 +170,13 @@ io.on("connection", (socket: AppSocket) => {
   } else {
     const { pseudo } = data;
     socket.emit("room:list", [...ROOMS]);
+
+    socket.on("poll:open", (_payload, ack) =>
+      reply(ack, fail("Action réservée à l'animateur")),
+    );
+    socket.on("poll:close", (_payload, ack) =>
+      reply(ack, fail("Action réservée à l'animateur")),
+    );
 
     socket.on("room:join", (payload, ack) => {
       if (!isRecord(payload) || !isKnownRoom(payload.room))
