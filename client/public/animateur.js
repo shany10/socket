@@ -6,6 +6,7 @@ const roomsDiv = document.getElementById("rooms");
 
 const states = {};
 const presence = {};
+const stats = {};
 let socket = null;
 
 function render() {
@@ -16,6 +17,10 @@ function render() {
     const title = document.createElement("h3");
     title.textContent = `${room} (${(presence[room] || []).length} participant(s))`;
     box.append(title);
+    const st = stats[room] ?? { present: 0, voted: 0 };
+    const statsEl = document.createElement("p");
+    statsEl.textContent = `Présents : ${st.present} — ont voté : ${st.voted}`;
+    box.append(statsEl);
     if (!poll) {
       box.append("Aucun sondage");
     } else {
@@ -73,6 +78,10 @@ document.getElementById("login").addEventListener("submit", (e) => {
   });
   socket.on("room:presence", ({ room, pseudos }) => {
     presence[room] = pseudos;
+    render();
+  });
+  socket.on("room:stats", (s) => {
+    stats[s.room] = s;
     render();
   });
   socket.on("poll:state", (s) => {

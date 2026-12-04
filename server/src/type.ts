@@ -44,6 +44,11 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
+  "room:stats": (payload: {
+    room: string;
+    present: number;
+    voted: number;
+  }) => void;
   "room:list": (rooms: string[]) => void;
   "room:presence": (payload: { room: string; pseudos: string[] }) => void;
   "poll:state": (state: PollState) => void;

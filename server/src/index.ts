@@ -63,7 +63,25 @@ function pseudosIn(room: string): string[] {
     .map((p) => p.pseudo);
 }
 
+function statsFor(room: string): {
+  room: string;
+  present: number;
+  voted: number;
+} {
+  const poll = lastPollByRoom.get(room);
+  const inRoom = pseudosIn(room);
+  const voted = poll
+    ? inRoom.filter((p) => votes.has(voteKey(poll.id, p))).length
+    : 0;
+  return { room, present: inRoom.length, voted };
+}
+
+function broadcastStats(io: AppServer, room: string): void {
+  io.to(ANIMATORS_CHANNEL).emit("room:stats", statsFor(room));
+}
+
 function broadcastPresence(io: AppServer, room: string): void {
+  broadcastStats(io, room);
   const payload = { room, pseudos: pseudosIn(room) };
   io.to(roomChannel(room)).emit("room:presence", payload);
   io.to(ANIMATORS_CHANNEL).emit("room:presence", payload);
@@ -110,6 +128,7 @@ io.on("connection", (socket: AppSocket) => {
     for (const room of ROOMS) {
       socket.emit("room:presence", { room, pseudos: pseudosIn(room) });
       socket.emit("poll:state", pollState(room));
+      socket.emit("room:stats", statsFor(room));
     }
 
     socket.on("room:join", (_payload, ack) =>
@@ -151,6 +170,7 @@ io.on("connection", (socket: AppSocket) => {
       const state = pollState(room);
       io.to(roomChannel(room)).emit("poll:state", state);
       io.to(ANIMATORS_CHANNEL).emit("poll:state", state);
+      broadcastStats(io, room);
       reply(ack, { ok: true, data: poll });
     });
 
@@ -217,6 +237,7 @@ io.on("connection", (socket: AppSocket) => {
       const out = { room: poll.room, ...results };
       io.to(roomChannel(poll.room)).emit("poll:results", out);
       io.to(ANIMATORS_CHANNEL).emit("poll:results", out);
+      broadcastStats(io, poll.room);
       reply(ack, { ok: true, data: results });
     });
 

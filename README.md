@@ -77,7 +77,8 @@ Le transport est forcé à `websocket` (client et serveur). Aucune requête HTTP
 
 > À ajuster selon l'énoncé exact (les intitulés F/B n'étaient pas dans le dépôt).
 
-| Id       | Statut                                              |
-| -------- | --------------------------------------------------- |
-| F1 à F10 | À renseigner : terminé / non terminé selon l'énoncé |
-| B1 à B4  | À renseigner : terminé / non terminé selon l'énoncé |
+| Id         | Statut                                                  |
+| ---------- | ------------------------------------------------------- |
+| F1 à F10   | À renseigner : terminé / non terminé selon l'énoncé     |
+| B3         | Terminé (présents et votants par salle, côté animateur) |
+| B1, B2, B4 | Non terminé                                             |
