@@ -113,17 +113,14 @@ document.getElementById("open-form").addEventListener("submit", (e) => {
   const choices = [...document.querySelectorAll(".choice")]
     .map((i) => i.value.trim())
     .filter((v) => v !== "");
-  socket.emit(
-    "poll:open",
-    {
-      room: roomSelect.value,
-      question: document.getElementById("question").value,
-      choices,
-    },
-    (res) => {
-      feedback.textContent = res.ok
-        ? "Sondage ouvert"
-        : `Refusé : ${res.reason}`;
-    },
-  );
+  const durationRaw = document.getElementById("duration").value.trim();
+  const payload = {
+    room: roomSelect.value,
+    question: document.getElementById("question").value,
+    choices,
+  };
+  if (durationRaw !== "") payload.durationSec = Number(durationRaw);
+  socket.emit("poll:open", payload, (res) => {
+    feedback.textContent = res.ok ? "Sondage ouvert" : `Refusé : ${res.reason}`;
+  });
 });

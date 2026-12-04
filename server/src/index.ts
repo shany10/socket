@@ -87,6 +87,20 @@ function broadcastPresence(io: AppServer, room: string): void {
   io.to(ANIMATORS_CHANNEL).emit("room:presence", payload);
 }
 
+const closeTimers = new Map<string, NodeJS.Timeout>();
+
+function closePoll(poll: Poll): void {
+  const timer = closeTimers.get(poll.room);
+  if (timer) {
+    clearTimeout(timer);
+    closeTimers.delete(poll.room);
+  }
+  poll.open = false;
+  const state = pollState(poll.room);
+  io.to(roomChannel(poll.room)).emit("poll:state", state);
+  io.to(ANIMATORS_CHANNEL).emit("poll:state", state);
+}
+
 const app = express();
 const server = http.createServer(app);
 const io: AppServer = new Server(server, { transports: ["websocket"] });
@@ -161,7 +175,7 @@ io.on("connection", (socket: AppSocket) => {
       if (socket.data.role !== "animateur")
         return reply(ack, fail("Action réservée à l'animateur"));
       if (!isRecord(payload)) return reply(ack, fail("Données invalides"));
-      const { room, question, choices } = payload;
+      const { room, question, choices, durationSec } = payload;
       if (!isKnownRoom(room)) return reply(ack, fail("Salle inconnue"));
       if (!isString(question) || question.trim() === "")
         return reply(ack, fail("Question requise"));
@@ -178,14 +192,39 @@ io.on("connection", (socket: AppSocket) => {
       if (lastPollByRoom.get(room)?.open)
         return reply(ack, fail("Un sondage est déjà ouvert dans cette salle"));
 
+      let endsAt: number | undefined;
+      if (durationSec !== undefined && durationSec !== null) {
+        if (
+          typeof durationSec !== "number" ||
+          !Number.isInteger(durationSec) ||
+          durationSec < 5 ||
+          durationSec > 3600
+        )
+          return reply(ack, fail("Durée invalide (5 à 3600 secondes)"));
+        endsAt = Date.now() + durationSec * 1000;
+      }
+
       const poll: Poll = {
         id: nextPollId++,
         room,
         question: question.trim(),
         choices: clean,
         open: true,
+        ...(endsAt !== undefined ? { endsAt } : {}),
       };
       lastPollByRoom.set(room, poll);
+      if (endsAt !== undefined) {
+        const pollId = poll.id;
+        const timer = setTimeout(
+          () => {
+            const current = lastPollByRoom.get(room);
+            if (current && current.id === pollId && current.open)
+              closePoll(current);
+          },
+          Math.max(0, endsAt - Date.now()),
+        );
+        closeTimers.set(room, timer);
+      }
       const state = pollState(room);
       io.to(roomChannel(room)).emit("poll:state", state);
       io.to(ANIMATORS_CHANNEL).emit("poll:state", state);
@@ -200,10 +239,7 @@ io.on("connection", (socket: AppSocket) => {
         return reply(ack, fail("Salle invalide"));
       const poll = lastPollByRoom.get(payload.room);
       if (!poll || !poll.open) return reply(ack, fail("Aucun sondage ouvert"));
-      poll.open = false;
-      const state = pollState(payload.room);
-      io.to(roomChannel(payload.room)).emit("poll:state", state);
-      io.to(ANIMATORS_CHANNEL).emit("poll:state", state);
+      closePoll(poll);
       reply(ack, { ok: true, data: poll });
     });
   } else {

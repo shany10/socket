@@ -11,6 +11,7 @@ export type Poll = {
   question: string;
   choices: string[];
   open: boolean;
+  endsAt?: number;
 };
 export type Vote = {
   pollId: Poll["id"];
@@ -41,7 +42,12 @@ export interface ClientToServerEvents {
   ) => void;
   "room:join": (payload: { room: string }, ack: Ack<{ room: string }>) => void;
   "poll:open": (
-    payload: { room: string; question: string; choices: string[] },
+    payload: {
+      room: string;
+      question: string;
+      choices: string[];
+      durationSec?: number;
+    },
     ack: Ack<Poll>,
   ) => void;
   "poll:close": (payload: { room: string }, ack: Ack<Poll>) => void;

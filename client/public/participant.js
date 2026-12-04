@@ -10,8 +10,10 @@ const pollEl = document.getElementById("poll");
 const feedback = document.getElementById("feedback");
 let pollState = null;
 const voted = new Set();
+let countdownTimer = null;
 
 function renderPoll() {
+  clearInterval(countdownTimer);
   pollEl.replaceChildren();
   if (!currentRoom || !pollState || pollState.room !== currentRoom) return;
   const { poll, results } = pollState;
@@ -39,7 +41,16 @@ function renderPoll() {
     }
     ul.append(li);
   }
-  pollEl.append(h, ul, `Total : ${results?.total ?? 0}`);
+  const countdown = document.createElement("p");
+  if (poll.open && poll.endsAt) {
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((poll.endsAt - Date.now()) / 1000));
+      countdown.textContent = `Temps restant : ${left} s`;
+    };
+    tick();
+    countdownTimer = setInterval(tick, 500);
+  }
+  pollEl.append(h, countdown, ul, `Total : ${results?.total ?? 0}`);
 }
 
 function render() {
