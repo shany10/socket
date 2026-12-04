@@ -88,6 +88,25 @@ function broadcastPresence(io: AppServer, room: string): void {
 }
 
 const closeTimers = new Map<string, NodeJS.Timeout>();
+const lastRoomByPseudo = new Map<string, string>();
+
+function enterRoom(socket: AppSocket, pseudo: string, room: string): void {
+  const me = participants.get(pseudo);
+  if (!me) return;
+  void socket.join(roomChannel(room));
+  me.room = room;
+  lastRoomByPseudo.set(pseudo, room);
+  broadcastPresence(io, room);
+  const state = pollState(room);
+  socket.emit("room:current", { room });
+  socket.emit("poll:state", state);
+  // Choix personnel : envoyé uniquement à ce socket
+  const mine = state.poll
+    ? votes.get(voteKey(state.poll.id, pseudo))
+    : undefined;
+  if (state.poll && mine)
+    socket.emit("poll:myvote", { pollId: state.poll.id, choice: mine.choice });
+}
 
 function closePoll(poll: Poll): void {
   const timer = closeTimers.get(poll.room);
@@ -266,12 +285,12 @@ io.on("connection", (socket: AppSocket) => {
       if (previous === target)
         return reply(ack, { ok: true, data: { room: target } });
 
-      if (previous) void socket.leave(roomChannel(previous));
-      void socket.join(roomChannel(target));
-      me.room = target;
-      if (previous) broadcastPresence(io, previous);
-      broadcastPresence(io, target);
-      socket.emit("poll:state", pollState(target));
+      if (previous) {
+        void socket.leave(roomChannel(previous));
+        me.room = null;
+        broadcastPresence(io, previous);
+      }
+      enterRoom(socket, pseudo, target);
       reply(ack, { ok: true, data: { room: target } });
     });
 
@@ -291,6 +310,7 @@ io.on("connection", (socket: AppSocket) => {
         return reply(ack, fail("Vous avez déjà voté"));
 
       votes.set(voteKey(pollId, pseudo), { pollId, pseudo, choice });
+      socket.emit("poll:myvote", { pollId, choice });
       const results = computeResults(poll);
       const out = { room: poll.room, ...results };
       io.to(roomChannel(poll.room)).emit("poll:results", out);
@@ -301,9 +321,13 @@ io.on("connection", (socket: AppSocket) => {
 
     socket.on("disconnect", () => {
       const me = participants.get(pseudo);
+      if (!me || me.socketId !== socket.id) return;
       participants.delete(pseudo);
-      if (me?.room) broadcastPresence(io, me.room);
+      if (me.room) broadcastPresence(io, me.room);
     });
+
+    const remembered = lastRoomByPseudo.get(pseudo);
+    if (remembered) enterRoom(socket, pseudo, remembered);
   }
 
   console.log(`Client connecté: ${socket.id} (${data.role})`);

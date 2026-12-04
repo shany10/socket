@@ -58,6 +58,8 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
+  "room:current": (payload: { room: string }) => void;
+  "poll:myvote": (payload: { pollId: number; choice: string }) => void;
   "message:private": (payload: { text: string }) => void;
   "room:stats": (payload: {
     room: string;

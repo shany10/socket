@@ -11,6 +11,8 @@ const feedback = document.getElementById("feedback");
 let pollState = null;
 const voted = new Set();
 let countdownTimer = null;
+let everConnected = false;
+const myVotes = {};
 
 function renderPoll() {
   clearInterval(countdownTimer);
@@ -26,8 +28,8 @@ function renderPoll() {
   const ul = document.createElement("ul");
   for (const c of poll.choices) {
     const li = document.createElement("li");
-    li.textContent = `${c} : ${results?.counts[c] ?? 0} `;
-    if (poll.open) {
+    li.textContent = `${c} : ${results?.counts[c] ?? 0} ${myVotes[poll.id] === c ? "✔ (votre choix)" : ""} `;
+    if (poll.open && myVotes[poll.id] === undefined) {
       const b = document.createElement("button");
       b.textContent = "Voter";
       b.addEventListener("click", () => {
@@ -83,6 +85,8 @@ function render() {
 loginForm.addEventListener("submit", (e) => {
   e.preventDefault();
   if (socket) socket.disconnect();
+  everConnected = false;
+  for (const k of Object.keys(myVotes)) delete myVotes[k];
   const pseudo = document.getElementById("pseudo").value;
   const s = io({
     transports: ["websocket"],
@@ -90,9 +94,18 @@ loginForm.addEventListener("submit", (e) => {
   });
   socket = s;
   s.on("connect", () => {
+    everConnected = true;
     status.textContent = `Connecté en tant que ${pseudo.trim()}`;
   });
   s.on("connect_error", (err) => {
+    if (everConnected && err.message === "Pseudo déjà utilisé") {
+      // ancienne session pas encore nettoyée côté serveur : on réessaie
+      status.textContent = "Reconnexion…";
+      setTimeout(() => {
+        if (socket === s) s.connect();
+      }, 1000);
+      return;
+    }
     status.textContent = `Refusé : ${err.message}`;
     s.disconnect();
     if (socket === s) socket = null;
@@ -100,6 +113,15 @@ loginForm.addEventListener("submit", (e) => {
   s.on("disconnect", () => {
     currentRoom = null;
     pollState = null;
+    status.textContent = "Déconnecté — reconnexion…";
+    render();
+  });
+  s.on("room:current", ({ room }) => {
+    currentRoom = room;
+    render();
+  });
+  s.on("poll:myvote", ({ pollId, choice }) => {
+    myVotes[pollId] = choice;
     render();
   });
   s.on("message:private", ({ text }) => {
