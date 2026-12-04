@@ -1,18 +1,106 @@
 const status = document.getElementById("status");
+const feedback = document.getElementById("feedback");
+const panel = document.getElementById("panel");
+const roomSelect = document.getElementById("room");
+const roomsDiv = document.getElementById("rooms");
+
+const states = {};
+const presence = {};
+let socket = null;
+
+function render() {
+  roomsDiv.replaceChildren();
+  for (const room of Object.keys(states)) {
+    const { poll, results } = states[room];
+    const box = document.createElement("div");
+    const title = document.createElement("h3");
+    title.textContent = `${room} (${(presence[room] || []).length} participant(s))`;
+    box.append(title);
+    if (!poll) {
+      box.append("Aucun sondage");
+    } else {
+      const p = document.createElement("p");
+      p.textContent = `${poll.question} — ${poll.open ? "OUVERT" : "CLOS"}`;
+      box.append(p);
+      const ul = document.createElement("ul");
+      for (const c of poll.choices) {
+        const li = document.createElement("li");
+        li.textContent = `${c} : ${results?.counts[c] ?? 0}`;
+        ul.append(li);
+      }
+      box.append(ul, `Total : ${results?.total ?? 0}`);
+      if (poll.open) {
+        const btn = document.createElement("button");
+        btn.textContent = "Clôturer";
+        btn.addEventListener("click", () => {
+          socket.emit("poll:close", { room }, (res) => {
+            feedback.textContent = res.ok
+              ? `Sondage clos dans ${room}`
+              : `Refusé : ${res.reason}`;
+          });
+        });
+        box.append(btn);
+      }
+    }
+    roomsDiv.append(box);
+  }
+}
 
 document.getElementById("login").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (socket) socket.disconnect();
   const token = document.getElementById("token").value;
-  const socket = io({
+  socket = io({
     transports: ["websocket"],
     auth: { role: "animateur", token },
   });
-  socket.on(
-    "connect",
-    () => (status.textContent = "Connecté en tant qu'animateur"),
-  );
-  socket.on(
-    "connect_error",
-    (err) => (status.textContent = `Refusé : ${err.message}`),
+  socket.on("connect", () => {
+    status.textContent = "Connecté en tant qu'animateur";
+    panel.hidden = false;
+  });
+  socket.on("connect_error", (err) => {
+    status.textContent = `Refusé : ${err.message}`;
+    panel.hidden = true;
+  });
+  socket.on("disconnect", () => {
+    status.textContent = "Déconnecté";
+    panel.hidden = true;
+  });
+  socket.on("room:list", (rooms) => {
+    roomSelect.replaceChildren(...rooms.map((r) => new Option(r, r)));
+    for (const r of rooms) states[r] ??= { poll: null, results: null };
+    render();
+  });
+  socket.on("room:presence", ({ room, pseudos }) => {
+    presence[room] = pseudos;
+    render();
+  });
+  socket.on("poll:state", (s) => {
+    states[s.room] = s;
+    render();
+  });
+  socket.on("poll:results", (r) => {
+    if (states[r.room]) states[r.room].results = r;
+    render();
+  });
+});
+
+document.getElementById("open-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const choices = [...document.querySelectorAll(".choice")]
+    .map((i) => i.value.trim())
+    .filter((v) => v !== "");
+  socket.emit(
+    "poll:open",
+    {
+      room: roomSelect.value,
+      question: document.getElementById("question").value,
+      choices,
+    },
+    (res) => {
+      feedback.textContent = res.ok
+        ? "Sondage ouvert"
+        : `Refusé : ${res.reason}`;
+    },
   );
 });

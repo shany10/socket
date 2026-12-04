@@ -18,6 +18,23 @@
       <button>Se connecter</button>
     </form>
     <p id="status"></p>
+
+    <section id="panel" hidden>
+      <form id="open-form">
+        <h2>Nouveau sondage</h2>
+        <select id="room"></select>
+        <input id="question" placeholder="Question" />
+        <input class="choice" placeholder="Choix 1" />
+        <input class="choice" placeholder="Choix 2" />
+        <input class="choice" placeholder="Choix 3 (optionnel)" />
+        <input class="choice" placeholder="Choix 4 (optionnel)" />
+        <button>Ouvrir le sondage</button>
+      </form>
+      <p id="feedback"></p>
+      <h2>Salles</h2>
+      <div id="rooms"></div>
+    </section>
+
     <p><a href="/participant.html">Espace participant</a></p>
     <script src="/socket.io/socket.io.js"></script>
     <script src="animateur.js"></script>

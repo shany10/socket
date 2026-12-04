@@ -113,6 +113,8 @@ io.on("connection", (socket: AppSocket) => {
     }
 
     socket.on("poll:open", (payload, ack) => {
+      if (socket.data.role !== "animateur")
+        return reply(ack, fail("Action réservée à l'animateur"));
       if (!isRecord(payload)) return reply(ack, fail("Données invalides"));
       const { room, question, choices } = payload;
       if (!isKnownRoom(room)) return reply(ack, fail("Salle inconnue"));
@@ -121,10 +123,10 @@ io.on("connection", (socket: AppSocket) => {
       if (
         !Array.isArray(choices) ||
         choices.length < 2 ||
-        choices.length > 10 ||
+        choices.length > 4 ||
         !choices.every((c): c is string => isString(c) && c.trim() !== "")
       )
-        return reply(ack, fail("2 à 10 choix non vides requis"));
+        return reply(ack, fail("2 à 4 choix non vides requis"));
       const clean = choices.map((c) => c.trim());
       if (new Set(clean).size !== clean.length)
         return reply(ack, fail("Choix en double"));
@@ -146,6 +148,8 @@ io.on("connection", (socket: AppSocket) => {
     });
 
     socket.on("poll:close", (payload, ack) => {
+      if (socket.data.role !== "animateur")
+        return reply(ack, fail("Action réservée à l'animateur"));
       if (!isRecord(payload) || !isKnownRoom(payload.room))
         return reply(ack, fail("Salle invalide"));
       const poll = lastPollByRoom.get(payload.room);
