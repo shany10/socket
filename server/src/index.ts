@@ -1,38 +1,215 @@
 import express from "express";
 import http from "http";
 import { Server } from "socket.io";
+import type {
+  AppServer,
+  AppSocket,
+  Ack,
+  Poll,
+  PollResults,
+  PollState,
+  Participant,
+  Result,
+  Vote,
+} from "./type";
 
 const PORT = Number(process.env.PORT) || 3001;
 const ANIMATOR_TOKEN = process.env.ANIMATOR_TOKEN ?? "";
 
+const ROOMS: readonly string[] = ["general", "dev", "design"];
+const ANIMATORS_CHANNEL = "animateurs";
+const roomChannel = (room: string): string => `room:${room}`;
+
+const participants = new Map<string, Participant>();
+const lastPollByRoom = new Map<string, Poll>();
+const votes = new Map<string, Vote>();
+const voteKey = (pollId: number, pseudo: string): string =>
+  `${pollId}:${pseudo}`;
+let nextPollId = 1;
+
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isString = (v: unknown): v is string => typeof v === "string";
+const isKnownRoom = (v: unknown): v is string =>
+  isString(v) && ROOMS.includes(v);
+
+const fail = (reason: string): Result<never> => ({ ok: false, reason });
+
+function reply<T>(ack: unknown, res: Result<T>): void {
+  if (typeof ack === "function") (ack as Ack<T>)(res);
+}
+
+function computeResults(poll: Poll): PollResults {
+  const counts: Record<string, number> = {};
+  for (const c of poll.choices) counts[c] = 0;
+  let total = 0;
+  for (const v of votes.values()) {
+    if (v.pollId === poll.id && v.choice in counts) {
+      counts[v.choice] += 1;
+      total += 1;
+    }
+  }
+  return { pollId: poll.id, counts, total };
+}
+
+function pollState(room: string): PollState {
+  const poll = lastPollByRoom.get(room) ?? null;
+  return { room, poll, results: poll ? computeResults(poll) : null };
+}
+
+function pseudosIn(room: string): string[] {
+  return [...participants.values()]
+    .filter((p) => p.room === room)
+    .map((p) => p.pseudo);
+}
+
+function broadcastPresence(io: AppServer, room: string): void {
+  const payload = { room, pseudos: pseudosIn(room) };
+  io.to(roomChannel(room)).emit("room:presence", payload);
+  io.to(ANIMATORS_CHANNEL).emit("room:presence", payload);
+}
+
 const app = express();
 const server = http.createServer(app);
-
-const io = new Server(server, {
-  transports: ["websocket"],
-});
+const io: AppServer = new Server(server, { transports: ["websocket"] });
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true });
 });
 
 io.use((socket, next) => {
-  const auth = socket.handshake.auth as Record<string, unknown>;
+  const auth: unknown = socket.handshake.auth;
+  if (!isRecord(auth)) return next(new Error("Authentification requise"));
+
   if (auth.role === "animateur") {
-    if (ANIMATOR_TOKEN && auth.token === ANIMATOR_TOKEN) return next();
+    if (ANIMATOR_TOKEN && auth.token === ANIMATOR_TOKEN) {
+      socket.data = { role: "animateur" };
+      return next();
+    }
     return next(new Error("Token animateur invalide"));
   }
   if (auth.role === "participant") {
-    if (typeof auth.pseudo === "string" && auth.pseudo.trim() !== "")
-      return next();
-    return next(new Error("Pseudo requis"));
+    const pseudo = isString(auth.pseudo) ? auth.pseudo.trim() : "";
+    if (pseudo === "" || pseudo.length > 30)
+      return next(new Error("Pseudo requis (30 caractères max)"));
+    if (participants.has(pseudo)) return next(new Error("Pseudo déjà utilisé"));
+    participants.set(pseudo, { pseudo, room: null });
+    socket.data = { role: "participant", pseudo };
+    return next();
   }
   next(new Error("Rôle invalide"));
 });
 
-io.on("connection", (socket) => {
-  console.log(`Client connecté: ${socket.id}`);
-  socket.on("disconnect", () => console.log(`Client déconnecté: ${socket.id}`));
+io.on("connection", (socket: AppSocket) => {
+  const data = socket.data;
+
+  if (data.role === "animateur") {
+    void socket.join(ANIMATORS_CHANNEL);
+    socket.emit("room:list", [...ROOMS]);
+    for (const room of ROOMS) {
+      socket.emit("room:presence", { room, pseudos: pseudosIn(room) });
+      socket.emit("poll:state", pollState(room));
+    }
+
+    socket.on("poll:open", (payload, ack) => {
+      if (!isRecord(payload)) return reply(ack, fail("Données invalides"));
+      const { room, question, choices } = payload;
+      if (!isKnownRoom(room)) return reply(ack, fail("Salle inconnue"));
+      if (!isString(question) || question.trim() === "")
+        return reply(ack, fail("Question requise"));
+      if (
+        !Array.isArray(choices) ||
+        choices.length < 2 ||
+        choices.length > 10 ||
+        !choices.every((c): c is string => isString(c) && c.trim() !== "")
+      )
+        return reply(ack, fail("2 à 10 choix non vides requis"));
+      const clean = choices.map((c) => c.trim());
+      if (new Set(clean).size !== clean.length)
+        return reply(ack, fail("Choix en double"));
+      if (lastPollByRoom.get(room)?.open)
+        return reply(ack, fail("Un sondage est déjà ouvert dans cette salle"));
+
+      const poll: Poll = {
+        id: nextPollId++,
+        room,
+        question: question.trim(),
+        choices: clean,
+        open: true,
+      };
+      lastPollByRoom.set(room, poll);
+      const state = pollState(room);
+      io.to(roomChannel(room)).emit("poll:state", state);
+      io.to(ANIMATORS_CHANNEL).emit("poll:state", state);
+      reply(ack, { ok: true, data: poll });
+    });
+
+    socket.on("poll:close", (payload, ack) => {
+      if (!isRecord(payload) || !isKnownRoom(payload.room))
+        return reply(ack, fail("Salle invalide"));
+      const poll = lastPollByRoom.get(payload.room);
+      if (!poll || !poll.open) return reply(ack, fail("Aucun sondage ouvert"));
+      poll.open = false;
+      const state = pollState(payload.room);
+      io.to(roomChannel(payload.room)).emit("poll:state", state);
+      io.to(ANIMATORS_CHANNEL).emit("poll:state", state);
+      reply(ack, { ok: true, data: poll });
+    });
+  } else {
+    const { pseudo } = data;
+    socket.emit("room:list", [...ROOMS]);
+
+    socket.on("room:join", (payload, ack) => {
+      if (!isRecord(payload) || !isKnownRoom(payload.room))
+        return reply(ack, fail("Salle inconnue"));
+      const me = participants.get(pseudo);
+      if (!me) return reply(ack, fail("Participant introuvable"));
+      const target = payload.room;
+      const previous = me.room;
+      if (previous === target)
+        return reply(ack, { ok: true, data: { room: target } });
+
+      if (previous) void socket.leave(roomChannel(previous));
+      void socket.join(roomChannel(target));
+      me.room = target;
+      if (previous) broadcastPresence(io, previous);
+      broadcastPresence(io, target);
+      socket.emit("poll:state", pollState(target));
+      reply(ack, { ok: true, data: { room: target } });
+    });
+
+    socket.on("poll:vote", (payload, ack) => {
+      if (!isRecord(payload)) return reply(ack, fail("Données invalides"));
+      const { pollId, choice } = payload;
+      if (typeof pollId !== "number" || !isString(choice))
+        return reply(ack, fail("Données invalides"));
+      const me = participants.get(pseudo);
+      const poll = me?.room ? lastPollByRoom.get(me.room) : undefined;
+      if (!me || !poll || poll.id !== pollId)
+        return reply(ack, fail("Sondage introuvable dans votre salle"));
+      if (!poll.open) return reply(ack, fail("Sondage fermé"));
+      if (!poll.choices.includes(choice))
+        return reply(ack, fail("Choix invalide"));
+      if (votes.has(voteKey(pollId, pseudo)))
+        return reply(ack, fail("Vous avez déjà voté"));
+
+      votes.set(voteKey(pollId, pseudo), { pollId, pseudo, choice });
+      const results = computeResults(poll);
+      const out = { room: poll.room, ...results };
+      io.to(roomChannel(poll.room)).emit("poll:results", out);
+      io.to(ANIMATORS_CHANNEL).emit("poll:results", out);
+      reply(ack, { ok: true, data: results });
+    });
+
+    socket.on("disconnect", () => {
+      const me = participants.get(pseudo);
+      participants.delete(pseudo);
+      if (me?.room) broadcastPresence(io, me.room);
+    });
+  }
+
+  console.log(`Client connecté: ${socket.id} (${data.role})`);
 });
 
 server.listen(PORT, () => console.log(`Serveur Socket.IO sur le port ${PORT}`));
